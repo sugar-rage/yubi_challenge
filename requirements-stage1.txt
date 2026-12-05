@@ -1,0 +1,5 @@
+pydantic==2.13.5
+PyYAML==6.0.3
+pytest==9.0.2
+# Optional property-based testing dependency; install if available:
+# hypothesis==6.151.9

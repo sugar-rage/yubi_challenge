@@ -1,0 +1,35 @@
+# Stage 1 policy defaults. These are illustrative simulation policies, not investment advice.
+risk_profiles:
+  conservative:
+    max_instrument_risk_tier: 2
+  moderate:
+    max_instrument_risk_tier: 4
+  aggressive:
+    max_instrument_risk_tier: 5
+
+max_single_instrument_weight: "0.35"
+min_cash_weight: "0.02"
+min_liquid_weight: "0.10"
+max_turnover_weight: "0.50"
+minimum_trade_notional: "10.00"
+
+# Broad illustrative bands. Policy tuning belongs in the simulation stage.
+asset_class_bands:
+  - asset_class: equity
+    minimum_weight: "0.00"
+    maximum_weight: "0.70"
+  - asset_class: government_bond
+    minimum_weight: "0.00"
+    maximum_weight: "0.80"
+  - asset_class: corporate_bond
+    minimum_weight: "0.00"
+    maximum_weight: "0.50"
+  - asset_class: gold
+    minimum_weight: "0.00"
+    maximum_weight: "0.30"
+  - asset_class: commodity
+    minimum_weight: "0.00"
+    maximum_weight: "0.20"
+  - asset_class: cash
+    minimum_weight: "0.02"
+    maximum_weight: "1.00"
