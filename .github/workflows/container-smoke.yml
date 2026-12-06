@@ -1,0 +1,107 @@
+name: Container Smoke Verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - main
+      - stage2-market-quant
+  pull_request:
+    branches:
+      - master
+      - main
+
+jobs:
+  container-smoke:
+    name: Build & Run Canonical Container Simulation (make run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify make and Docker availability
+        run: |
+          make --version
+          docker --version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Execute canonical make run within 180s limit
+        id: canonical_run
+        run: |
+          START_NS=$(date +%s%N)
+          timeout 180s make run
+          END_NS=$(date +%s%N)
+          ELAPSED_SEC=$(python3 -c "print(f'{(${END_NS} - ${START_NS}) / 1e9:.2f}')")
+          echo "elapsed_seconds=${ELAPSED_SEC}" >> "$GITHUB_OUTPUT"
+          echo "Complete build + container startup + simulation elapsed: ${ELAPSED_SEC}s"
+          python3 -c "
+          elapsed = float('${ELAPSED_SEC}')
+          if elapsed > 180.0:
+              raise SystemExit(f'Exceeded 180s budget: {elapsed:.2f}s')
+          "
+
+      - name: Verify simulation report and invariants
+        run: |
+          test -f outputs/simulation_report.json
+          test -s outputs/client_performance.csv
+          test -s outputs/daily_nav_history.csv
+          test -s outputs/transactions.csv
+          test -s outputs/compliance_events.csv
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          report_path = Path("outputs/simulation_report.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          num_clients = report["num_clients"]
+          live_days = report["live_days"]
+          compliance = report["compliance"]
+          system = report["system"]
+
+          print("num_clients:", num_clients)
+          print("live_days:", live_days)
+          print("invariant_scan_passed:", compliance["invariant_scan_passed"])
+          print("newly_executed_violations:", compliance["newly_executed_violations"])
+          print("executed_unsuitable_trades:", compliance["executed_unsuitable_trades"])
+          print("receipt_coverage:", compliance["receipt_coverage"])
+          print("total_runtime_seconds (in-container sim):", system["total_runtime_seconds"])
+
+          assert num_clients == 50, f"Expected 50 clients, got {num_clients}"
+          assert live_days == 500, f"Expected 500 live days, got {live_days}"
+          assert compliance["invariant_scan_passed"] is True, "Post-run invariant scan failed"
+          assert compliance["newly_executed_violations"] == 0, (
+              f"Expected 0 newly executed violations, got {compliance['newly_executed_violations']}"
+          )
+          assert compliance["executed_unsuitable_trades"] == 0, (
+              f"Expected 0 executed unsuitable trades, got {compliance['executed_unsuitable_trades']}"
+          )
+          assert compliance["receipt_coverage"] == 1.0, (
+              f"Expected 100% receipt coverage, got {compliance['receipt_coverage']}"
+          )
+          EOF
+
+      - name: Write workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Container Smoke Verification"
+            echo "- **Command**: \`timeout 180s make run\`"
+            echo "- **Total build + run elapsed**: \`${{ steps.canonical_run.outputs.elapsed_seconds || 'N/A' }}s\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload simulation report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-simulation-report
+          path: |
+            outputs/simulation_report.json
+            outputs/client_performance.csv
+            outputs/compliance_events.csv
+          if-no-files-found: warn
+          retention-days: 14
+

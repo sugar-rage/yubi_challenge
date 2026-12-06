@@ -6,3 +6,9 @@ __pycache__/
 venv/
 yubi/
 outputs/
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.stage0.bak
