@@ -1,39 +1,75 @@
-# Yubi Engineering Campus Challenge — Problem 5 Submission
+# Yubi Engineering Campus Challenge â€” Problem 5: Autonomous Portfolio Management System
 
-> **Verification Status**: Local Python `3.14.6` suite (`85` tests), `requirements.lock` hash verification (`50` packages), and `9` multi-seed/stress runs pass. `make run` ([Makefile](Makefile) + [Dockerfile](Dockerfile)) could not be executed here because Docker Engine and `make` are absent on this host.
+**Candidate Name:** LOKESH M
+**Institution & Roll Identifier:** VIT Vellore | 23BCE2132
+**GitHub Repository:** https://github.com/sugar-rage/yubi_challenge
+**Target Commit Hash:** d5e734babc0e55056e29385477bf0908aaab4186
+**Branch:** stage2-market-quant
 
-## 1. Problem Definition & Solution Approach
-Design an auditable autonomous portfolio management system governing 50 heterogeneous client accounts across 14 tradable assets over 500 live days (after 60 warm-up days) under regime shifts without violating suitability, concentration, liquidity, look-ahead, or accounting invariants.
+**Verification Status:** Python 3.14.6 compilation successful; 85 tests passed. Dependency lock contains 50 pinned packages with hashes. Nine multi-seed/stress simulations passed. GitHub Actions successfully built and executed the canonical Docker command `timeout 180s make run` in 91.80 seconds (180-second limit).
 
-Our solution separates multi-agent quantitative decision-making from a deterministic, fail-closed safety kernel:
-- **Stage 1 Safety Kernel**: Immutable `Decimal` Pydantic models, `ExecutionCostModel`, compliance `Validator` issuing single-use SHA-256 `ValidationReceipt`s, and double-entry `Ledger`.
-- **Stage 2 Market & Quant Engine**: 14-instrument universe, 3-regime `SyntheticMarketGenerator` (560 bars) + `CSVMarketLoader`, temporal `MarketView(as_of_day=t)`, `EWMACovarianceEngine`, 3-tier `RiskEnvelope`, and SLSQP `PortfolioAllocationOptimizer` with verified HiGHS LP fallback.
-- **Stage 3–4 Autonomous Workflow**: Shared daily `MarketResearchAgent`, pure-Python monitoring for all 50 clients, trigger-gated LangGraph `ClientDecisionGraph` (`RiskManagementAgent`, `PortfolioConstructionAgent`, `RebalancingAgent`, `ComplianceAgent`), next-day open `ExecutionEngine`, and canonical `make run` entrypoint.
+## 1. Problem Definition
 
-## 2. Architecture, Mathematics & Algorithms
-- **Regime-Switching Simulation**: 3-state Markov chain (`NORMAL`, `RATE_SHOCK`, `CRASH`) with Cholesky-validated correlation matrices and correlated log-returns $r_t = \mu_s + \operatorname{diag}(\sigma_s) L_s \epsilon_t + J_t$ under step-by-step `numpy.random.default_rng(seed)` for prefix invariance.
-- **EWMA Covariance**: $\Sigma_t = \lambda\Sigma_{t-1} + (1-\lambda)r_t r_t^T$ ($\lambda=0.94$) with diagonal shrinkage $\Sigma_{\text{reg}} = (1-\alpha)\Sigma_{\text{EWMA}} + \alpha\operatorname{diag}(\Sigma_{\text{EWMA}})$ ($\alpha=0.10$), zero-volatility floor, and Cholesky PD checks.
-- **SLSQP Optimizer**: Over $x = [w, w_{\text{cash}}] \in \mathbb{R}^{N+1}$, minimizes
-  $$\frac{1}{2}x^T \Sigma_{\text{full}} x - \gamma_c \mu_{\text{full}}^T x + \lambda_{\text{tc}}\|x - x_{\text{prev}}\|_2^2$$
-  with analytical gradients, shrunk historical returns, `Level 1 > Level 2 > Level 3` envelope constraints, and variance ceiling $\sigma_{\text{ceil}}^2 - x^T \Sigma_{\text{full}} x \ge 0$.
-- **Bounded Retries**: Initial proposal → Retry 1 (violation-guided trim/re-net) → Retry 2 (remediation-only sells) → Terminal `NO_OP` escalation (`max_retries=2`, `recursion_limit=20`).
+Design an auditable autonomous portfolio management system governing 50 heterogeneous client accounts across 14 tradable assets and 500 live trading days, following 60 warm-up days. The system must adapt to market regime changes while enforcing suitability, concentration, liquidity, accounting and temporal integrity constraints.
 
-## 3. Invariants, Concurrency & Edge Cases
-- **No Look-Ahead**: Decisions on day `d` access only `MarketView(as_of_day=d-1)`; execution uses actual day-`d` open prices with a fresh `ValidationReceipt` (never carried from `d-1`).
-- **Adversarial & Edge Cases**: Halted holdings lock without forced sales; invalid `model_construct()` inputs fail pre-cost checks; restricted/unsuitable/oversized/stale/forged/duplicate batches leave `Ledger` untouched; solver failures use verified LP fallback or `NO_OP`.
-- **Concurrency & Audit**: `Ledger` uses `RLock`, single-use receipts, NAV conservation, and balanced debits = credits. Post-run scanner reconstructs all 50 accounts with 100% receipt coverage.
+## 2. Solution Approach with Use Case
 
-## 4. Measured Benchmarks (`Python 3.14.6`, Windows `yubi/`)
-All simulations are synthetic (not live returns). Across **4 seeds (`42, 7, 101, 2026`)** and **5 stress scenarios** (Normal, Rate Shock, Crash/Liquidity Squeeze, 20-Day Negative Equity Streak, Correlation Spike) at `50` clients × `500` live days:
-- **Runtime**: `64.63s–128.28s` (`seed=42`: `86.69s` CLI, all `< 180s`; containerized `make run` unmeasured locally).
-- **Seed 42 Baseline**: NAV `$40.22M → $39.06M` (`-2.86%` vs. `-14.09%` benchmark), `2.97%` AnnVol, `6.36%` MaxDD, `0.60x` turnover, `$81.4k` costs; `25,000` monitoring evals, `6,698` LangGraph calls (`p50=10.62ms`, `p95=15.14ms`, `p99=18.12ms`).
-- **Stress Range**: Returns `-5.06%` to `+3.17%`, MaxDD `2.65%–6.36%`, `0` newly executed violations, `0` unsuitable trades, `0` fallbacks, `100%` receipt coverage, invariant scan `True`.
+1. Client profiles and investment constraints initialize individual portfolios.
+2. Market Research generates a shared market view and identifies market conditions.
+3. Pure-Python monitoring evaluates all accounts daily.
+4. Triggered accounts enter a LangGraph workflow involving risk management, portfolio construction, rebalancing and compliance agents.
+5. A deterministic validator checks the proposed order batch before execution.
+6. Approved orders execute using next-day opening prices, with fresh validation receipts.
+7. The ledger records transactions and produces auditable portfolio and compliance reports.
 
-## 5. Trade-offs & 10× Scalability (`500` Clients)
-- **Trigger-Gated LangGraph**: Pure-Python daily monitoring avoids ~73–80% unnecessary graph calls.
-- **10× Scaling**: Shared `MarketResearchAgent` runs once/day ($O(1)$ in clients). Monitoring and `ClientDecisionGraph` (500 clients) parallelize across worker processes, while `Ledger.commit` serializes sequentially (`~1.23ms` p50) or shards by `client_id` until pro-rata liquidity clearing is added.
+Decision trade-off: LLM-driven execution was avoided. Quantitative agents propose decisions, while deterministic Python validation controls execution. This prioritizes reproducibility and safety over unrestricted agent autonomy.
 
-## 6. AI Assistance Audit Log
-- **Usage**: Assisted Stage 1 integration/hardening, Stage 2 quant/data modules, Stage 3 agents/LangGraph/simulator, and Stage 4 stress/adversarial/lockfile verification.
-- **Flawed AI Output #1 (Compliance Bypass)**: Initial `compare_pre_post_violations` skipped `WEIGHT_CAP_RULES` in `post_map` when another passive breach existed, permitting fee-induced new concentration breaches as `UNRESOLVED_PASSIVE`. **Correction**: Enforced `post_map` for all `prior is None` breaches (`classification="EXECUTION_COST"`) with regression tests.
-- **Flawed AI Output #2 (Circular Import & Test Scope)**: Importing `simulator` in `engine/__init__.py` caused a circular import with `market_agent`, and Hypothesis failed on function-scoped pytest fixtures. **Correction**: Used lazy `__getattr__` in `engine/__init__.py` and per-example context in Hypothesis tests.
+## 3. User Interface Design
+
+The system provides a command-line execution interface through `make run`. It produces machine-readable JSON simulation reports and CSV client-performance and compliance-event reports. A graphical interface is not implemented because the challenge focuses on backend portfolio orchestration, quantitative processing and compliance verification.
+
+## 4. System Architecture & Technical Approach
+
+- **Safety Kernel:** Immutable Pydantic models, Decimal accounting, execution-cost estimation, compliance validator, SHA-256 single-use validation receipts and double-entry ledger.
+- **Market Engine:** A seeded three-regime Markov market generator, 14-instrument universe, CSV adapter and temporally restricted MarketView.
+- **Quant Engine:** EWMA covariance with lambda = 0.94 and diagonal shrinkage alpha = 0.10.
+- **Optimization:** SLSQP portfolio optimizer with analytical gradients, turnover penalty, risk-envelope constraints and verified deterministic HiGHS LP fallback.
+- **Workflow:** Trigger-gated LangGraph orchestration with separate research, risk, portfolio, rebalancing and compliance agents.
+
+The portfolio objective combines estimated risk, expected return and quadratic turnover penalty. The three-level Risk Envelope preserves hard client restrictions above dynamic risk controls and soft strategic bands.
+
+## 5. Invariants, Concurrency & Edge Conditions
+
+- Decisions on day d use data available through day d-1; execution occurs at day d opening prices.
+- Every execution requires a fresh validation receipt.
+- Rejected batches never mutate the ledger.
+- Negative cash, invalid holdings, restricted purchases and unsuitable trades are rejected.
+- Atomic ledger commits, single-use receipts, NAV conservation and balanced double-entry accounting are enforced.
+- Tests cover stale prices, forged receipts, duplicate/conflicting orders, NaN/infinite quantities, halted instruments, solver failures and out-of-sample CSV data.
+- Ledger synchronization uses RLock.
+
+## 6. Empirical Benchmarks & Performance Metrics
+
+Environment: Python 3.14.6; Docker image `python:3.14.6-slim`; seeded synthetic market data; 50 clients; 14 assets; 60 warm-up and 500 live days.
+
+- 85 automated tests passed; nine multi-seed/stress runs completed.
+- Docker build and canonical simulation: 91.80 seconds.
+- 25,000 daily client-monitoring evaluations and 6,698 LangGraph calls.
+- Graph latency: p50 10.62 ms, p95 15.14 ms, p99 18.12 ms.
+- Seed 42: portfolio return -2.86%, benchmark return -14.09%, annualized volatility 2.97%, maximum drawdown 6.36%, Sharpe ratio -1.666 and transaction costs $81,410.18.
+- Stress-run returns ranged from -5.06% to +3.17%.
+- All nine runs recorded zero newly executed violations, zero unsuitable trades and 100% receipt coverage.
+
+All returns are synthetic simulation results, not live investment performance.
+
+## 7. Trade-Off Analysis & Scalability Limits
+
+Trigger-gated LangGraph reduces unnecessary orchestration; shared market research runs once per day. At 10Ã— scale (500 clients), monitoring and client workflows can be distributed across worker processes. Sequential ledger commits and shared-liquidity coordination become bottlenecks. Proposed remediation includes client-partitioned processing, centralized transaction coordination and pro-rata market-volume clearing. Shared cross-client volume clearing is not currently implemented.
+
+## 8. AI Assistance Audit Log
+
+**Tools used:** Gemini Antigravity with Gemini 4 Carbon for implementation, Claude and Gemini Neon for architecture/code review, and ChatGPT for development and technical review.
+
+**Flawed output 1 â€” Compliance classification:** AI-generated logic skipped weight-cap rules in post-execution violation comparison when an existing passive breach existed. This could misclassify a new fee-induced concentration breach. The fix enforced checks for all rules and added regression tests.
+
+**Flawed output 2 â€” Circular imports and test scope:** An eager simulator export caused a circular import, while a Hypothesis test reused a function-scoped fixture. The fixes used lazy `__getattr__` exports and created a fresh context for each generated example.
